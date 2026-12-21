@@ -114,7 +114,13 @@ for i in range(20):
  if 'yes' in names and 'edit' in names:click(ns,'yes');continue
  if any(k in names for k in ('chats','open navigation menu','new message','search')):print('Test home visible');break
  if any('first name' in k for k in names):
-  raise SystemExit('BLOCKED: test account not registered')
+  if os.getenv('TG_SANDBOX_SIGNUP')!='1' or not sent:raise SystemExit('BLOCKED: test account not registered')
+  print('Test UI registration offered')
+  tap(next(n for n in ns if n.get('class')=='android.widget.EditText'))
+  enter('ProxyQA')
+  click(ns,'done','next')
+  os.environ.pop('TG_SANDBOX_SIGNUP')
+  continue
  if 'enter code' in names:
   boxes=[n for n in ns if n.get('package')==app and n.get('class')=='android.widget.EditText']
   print('Test UI code field lengths',[len(n.get('text','')) for n in boxes], 'sent',sent)
@@ -144,7 +150,11 @@ for i in range(20):
     print("Test UI digits match test DC", entered==expected*(j+1))
     assert entered==expected*(j+1)
     print("Test UI partial",[(len(n.get('text','')),n.get('focused')) for n in partial if n.get('class')=='android.widget.EditText'])
-  time.sleep(0.5)
+  for delay in ((0.1,0.6) if os.getenv('TG_SANDBOX_SIGNUP')=='1' else ()):
+   time.sleep(delay)
+   img=subprocess.check_output(['adb','exec-out','screencap','-p'])
+   words=subprocess.run(['tesseract','stdin','stdout','--psm','11'],input=img,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL).stdout.decode(errors='ignore').lower()
+   print('Test UI notice',[x for x in ('wrong code','invalid code','expired','too many','enter code','first name','try again') if x in words])
   check=subprocess.check_output(['adb','shell','dumpsys','window','windows']).decode(errors='replace')
   print('Test UI validation notice', 'Toast' in check)
   time.sleep(5)
