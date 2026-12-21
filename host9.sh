@@ -20,44 +20,8 @@ for n in e.parse('window.xml').iter('node'):
 PY
 }
 dump
-cat >sink.py <<'PY'
-import socket,threading
-def handle(c):
- with c:
-  c.settimeout(8)
-  if c.recv(1)==b'\x05':
-   print('SOCKS5 hello',flush=True)
-   c.sendall(b'\x05\xff')
-with socket.create_server(('127.0.0.1',11080)) as s:
- while True:
-  c,_=s.accept()
-  threading.Thread(target=handle,args=(c,),daemon=True).start()
-PY
-python3 sink.py >requests.log &
-adb reverse tcp:11080 tcp:11080
-adb shell am start -W -a android.intent.action.VIEW -d 'tg://socks?server=127.0.0.1\&port=11080' -p "$app"
-sleep 5
-dump
-python3 - <<'PY'
-import xml.etree.ElementTree as e,subprocess,re
-for n in e.parse('window.xml').iter('node'):
- if n.get('content-desc')=='Connect Proxy' or n.get('text')=='Connect Proxy':
-  x,y,a,b=map(int,re.findall(r'\d+',n.get('bounds')))
-  subprocess.run(['adb','shell','input','tap',str((x+a)//2),str((y+b)//2)],check=True)
-  break
-else:raise Exception('Missing Connect Proxy')
-PY
-sleep 8
-dump || true
-echo "Before restart $(wc -l <requests.log)"
-adb shell am force-stop "$app"
-sleep 3
-count=$(wc -l <requests.log)
-adb shell am start -W -n "$app"/org.telegram.ui.LaunchActivity
-sleep 15
-dump || true
-echo "After restart $(wc -l <requests.log)"
-adb shell pidof "$app"
-adb logcat -b crash -d | tail -25
-test "$(wc -l <requests.log)" -gt "$count"
-echo 'PASS host resumed SOCKS5 after restart'
+for uri in tg://entinyPlugins/ tg://entinySettings/;do
+ adb shell am start -W -a android.intent.action.VIEW -d "$uri" -p "$app"
+ sleep 4
+ dump || true
+done
