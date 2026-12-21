@@ -12,8 +12,8 @@ jobs:
       - name: Telegram Desktop sandbox registration
         run: |
           set -eu
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq xdotool tesseract-ocr scrot openbox libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-xinerama0 libxcb-xkb1 libxkbcommon-x11-0 libegl1 libgl1 libpulse0 xclip >/dev/null
+          export LIBGL_ALWAYS_SOFTWARE=1 QT_XCB_GL_INTEGRATION=none QT_QUICK_BACKEND=software
+          sudo apt-get install -y -qq imagemagick xdotool tesseract-ocr scrot openbox libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-xinerama0 libxcb-xkb1 libxkbcommon-x11-0 libegl1 libgl1 libpulse0 xclip >/dev/null
           cd "$RUNNER_TEMP"
           curl -fsSL --retry 2 https://telegram.org/dl/desktop/linux -o tg.tar.xz
           tar xf tg.tar.xz
@@ -24,6 +24,8 @@ jobs:
           sleep 1
           Telegram/Telegram -noupdate -testmode >desktop.log 2>&1 &
           sleep 12
+          head -5 desktop.log
+          xdotool search --onlyvisible --class Telegram getwindowgeometry
           xdotool search --onlyvisible --class Telegram || { head -5 desktop.log; exit 1; }
           python3 - <<'PY'
           import subprocess as p,time,re,os,secrets
@@ -31,19 +33,22 @@ jobs:
           def scan(delay=3,safe=True):
            time.sleep(delay)
            p.run(['scrot','-o','desk.png'],check=True)
+           p.run(['convert','desk.png','-resize','200%','large.png'],check=True)
            global labels,words
            labels=[]
-           for row in p.check_output(['tesseract','desk.png','stdout','--psm','11','tsv'],stderr=p.DEVNULL).decode().splitlines()[1:]:
+           for row in p.check_output(['tesseract','large.png','stdout','--psm','11','tsv'],stderr=p.DEVNULL).decode().splitlines()[1:]:
             a=row.split('\t')
             if len(a)<12 or not a[11].strip():continue
             l,t,w,h=map(int,a[6:10])
-            labels.append((a[11].lower(),l+w//2,t+h//2))
+            labels.append((a[11].lower(),(l+w//2)//2,(t+h//2)//2))
            words=' '.join(i[0] for i in labels)
            print('DESK',re.sub(r'\d','#',words)[:350] if safe else [k for k in ['invalid','wrong','expired','code','first name','your name','sign up','too many','password','terms','search','contacts','try again'] if k in words],flush=True)
           def hit(word):
            a=next(i for i in labels if i[0].strip('.,:')==word)
            x('mousemove',a[1],a[2],'click',1)
-          scan(1)
+          scan(2)
+          if 'start' not in words and 'phone' not in words:
+           x('key','Return');scan(6)
           if 'start' in words:hit('start');scan()
           if 'test mode' not in words:
            hit('settings');scan()
