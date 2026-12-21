@@ -19,6 +19,7 @@ for n in e.parse('window.xml').iter('node'):
  if s:print(s[:80],n.get('bounds'))
 PY
 }
+advance() {
 dump
 python3 - <<'PY'
 import xml.etree.ElementTree as e, re, subprocess, time
@@ -32,7 +33,8 @@ def nodes():
  return list(e.fromstring(subprocess.check_output(['adb','exec-out','cat','/sdcard/window.xml'])).iter('node'))
 def label(n):return n.get('text') or n.get('content-desc') or ''
 first=list(e.parse('window.xml').iter('node'))
-tap(next(n for n in first if n.get('package')==app and label(n)=='Start Messaging'))
+start=next((n for n in first if n.get('package')==app and label(n)=='Start Messaging'),None)
+if start is not None:tap(start)
 for _ in range(8):
  ns=nodes()
  print('Screen:',[label(n)[:65] for n in ns if label(n) and n.get('class')!='android.widget.EditText'][:30])
@@ -46,63 +48,56 @@ for _ in range(8):
   print('PASS Start Messaging opened login form')
   break
 else:raise SystemExit('Login form not reached')
-def click(ns,*labels):
- for n in ns:
-  if label(n).lower() in labels:
-   tap(n);return True
- return False
-def key(k):subprocess.run(['adb','shell','input','keyevent',k],check=True)
-def enter(t):subprocess.run(['adb','shell','input','text',t],check=True)
-def backend(ns):return any(n.get('checked')=='true' and n.get('package')==app for n in ns)
-if not backend(ns):
- assert click(ns,'test backend')
- ns=nodes()
-print('Backend selection',[(n.get('class'),n.get('checked'),n.get('selected'),n.get('bounds')) for n in ns if label(n)=='Test Backend' or n.get('checkable')=='true'])
-assert backend(ns),'No confirmed Test Backend selection'
-import secrets
-fields=[n for n in ns if n.get('class')=='android.widget.EditText' and n.get('package')==app]
-assert len(fields)==2
-tap(fields[0])
-key('KEYCODE_MOVE_END')
-for _ in range(4):key('KEYCODE_DEL')
-number='999662'+str(1000+secrets.randbelow(9000))
-for digit in number:key('KEYCODE_'+digit)
-ns=nodes()
-assert backend(ns)
-values=[re.sub(r'\D','',n.get('text','')) for n in ns if n.get('class')=='android.widget.EditText' and n.get('package')==app]
-print('Test UI length',list(map(len,values)), 'matches reserved number', ''.join(values)==number)
-assert ''.join(values)==number
-assert click(ns,'done')
-sent=False
-for i in range(14):
- ns=nodes()
- names=[label(n).lower() for n in ns if n.get('package')==app]
- known=['yes','edit','continue','next','done','enter code','verification code','phone verification','your phone number','first name','first name (required)','last name','start messaging','ok','allow','chats','open navigation menu','new message','search','settings','plugins','your name','profile info','not now','skip','agree','sign up']
- print('Test UI',i,[k for k in known if k in names],len(ns))
- deny=next((n for n in ns if n.get('resource-id','').endswith((':id/permission_deny_button',':id/permission_deny_and_dont_ask_again_button'))),None)
- if deny is not None:tap(deny);continue
- print('Test UI hints',[word for word in ('calls','allow','permissions','sms','phone','telegram','code','privacy','terms','password','country','number','network','invalid','limit','too many','waiting','connection','error','connecting','name','sign up','contacts','logged','proxy','welcome') if any(word in k for k in names)])
- if 'continue' in names and not any('terms' in k or 'privacy policy' in k for k in names):click(ns,'continue');continue
- if 'yes' in names and 'edit' in names:click(ns,'yes');continue
- if any(k in names for k in ('chats','open navigation menu','new message','search')):print('Test home visible');break
- if any('first name' in k for k in names):
-  print('Test registration page')
-  enter('ProxyQA')
-  click(ns,'done','next','continue')
-  continue
- if not sent and any('code' in k for k in names) and 'your phone number' not in names:
-  sent=True
-  for _ in range(5):key('KEYCODE_2')
-  continue
- if 'your phone number' in names and i>=10:break
- if click(ns,'not now','skip','later'):continue
- if any('invalid' in k or 'too many' in k for k in names):
-  print('Test UI error',[re.sub('[0-9]','#',k)[:110] for k in names if 'invalid' in k or 'too many' in k]);break
 PY
+}
+advance
+adb shell am broadcast -a desu.inugram.plugins.DEV -p "$app" --es cmd ping
 adb shell am start -W -a android.intent.action.VIEW -d 'tg://entinyPlugins/' -p "$app"
+sleep 3
+dump
+
+cat >sink.py <<'PY'
+import socket,threading,time
+def handle(c):
+ with c:
+  c.settimeout(8)
+  if c.recv(1)==b'\x05':
+   print('SOCKS5 hello',flush=True)
+   time.sleep(3)
+   c.sendall(b'\x05\xff')
+with socket.create_server(('127.0.0.1',11080)) as s:
+ while True:
+  c,_=s.accept()
+  threading.Thread(target=handle,args=(c,),daemon=True).start()
+PY
+python3 sink.py >requests.log 2>sink.err </dev/null &
+sink=$!
+trap 'kill "$sink" 2>/dev/null || true' EXIT
+adb reverse tcp:11080 tcp:11080
+adb shell am start -W -a android.intent.action.VIEW -d 'tg://socks?server=127.0.0.1\&port=11080' -p "$app"
 sleep 5
-adb shell uiautomator dump /sdcard/ui.xml
-adb exec-out cat /sdcard/ui.xml | python3 -c 'import sys,xml.etree.ElementTree as e
-a=[n.get("text","").lower() for n in e.fromstring(sys.stdin.read()).iter("node")]
-print("Plugin settings:",[s for s in ["plugins","developer mode","inugram","repositories","your phone number","start messaging","enable plugins"] if s in a])
-assert "plugins" in a or "inugram" in a'
+dump
+python3 - <<'PY'
+import xml.etree.ElementTree as e,subprocess,re
+for n in e.parse('window.xml').iter('node'):
+ if n.get('content-desc')=='Connect Proxy' or n.get('text')=='Connect Proxy':
+  x,y,a,b=map(int,re.findall(r'\d+',n.get('bounds')))
+  subprocess.run(['adb','shell','input','tap',str((x+a)//2),str((y+b)//2)],check=True)
+  break
+else:raise Exception('Missing Connect Proxy')
+PY
+sleep 8
+dump || true
+echo "Before restart $(wc -l <requests.log)"
+adb shell am force-stop "$app"
+sleep 5
+count=$(wc -l <requests.log)
+adb shell am start -W -n "$app"/org.telegram.ui.LaunchActivity
+sleep 15
+dump || true
+echo "After restart $(wc -l <requests.log)"
+adb shell pidof "$app"
+adb logcat -b crash -d | tail -25
+test "$(wc -l <requests.log)" -gt "$count"
+echo 'PASS host resumed SOCKS5 after restart'
+advance
