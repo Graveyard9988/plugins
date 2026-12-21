@@ -78,7 +78,7 @@ assert len(fields)==2
 tap(fields[0])
 key('KEYCODE_MOVE_END')
 for _ in range(4):key('KEYCODE_DEL')
-number='999662'+str(1000+secrets.randbelow(9000))
+number='999661'+str(1000+secrets.randbelow(9000))
 for digit in number[:3]:key('KEYCODE_'+digit)
 ns=nodes()
 fields=[n for n in ns if n.get('class')=='android.widget.EditText' and n.get('package')==app]
@@ -97,7 +97,7 @@ subprocess.run(['adb','shell','svc','wifi','enable'])
 subprocess.run(['adb','shell','svc','data','enable'])
 time.sleep(8)
 sent=False
-for i in range(27):
+for i in range(20):
  try:ns=nodes()
  except (e.ParseError,subprocess.CalledProcessError):continue
  names=[label(n).lower() for n in ns if n.get('package')==app]
@@ -124,14 +124,25 @@ for i in range(27):
   digits=[n for n in ns if n.get('package')==app and (label(n).strip()=='2' or label(n).startswith('2 '))]
   print("Test UI keypad",[(n.get('class'),n.get('bounds'),n.get('clickable')) for n in ns if n.get('package')==app and (n.get('clickable')=='true' or n.get('class')=='android.widget.EditText')])
   print('Test UI keypad matches',len(digits))
-  if not digits:tap(boxes[0])
+  keys=[n for n in ns if n.get('class')=='android.view.View' and n.get('clickable')=='true' and n.get('package')==app]
+  assert len(keys)==10
+  expected=number[5]
+  print('Test UI number confirmed',any(number in re.sub(r'\D','',k) for k in names))
+  target=next((n for n in keys if label(n).strip().startswith(expected)),keys[int(expected)-1])
+  time.sleep(2)
   for j in range(5):
-   if digits:tap(digits[0])
-   else:enter('2')
+   tap(target)
+   time.sleep(0.35)
    if j==0 or j==3:
     partial=nodes()
+    entered="".join(n.get("text","") for n in partial if n.get("class")=="android.widget.EditText")
+    print("Test UI digits match test DC", entered==expected*(j+1))
+    assert entered==expected*(j+1)
     print("Test UI partial",[(len(n.get('text','')),n.get('focused')) for n in partial if n.get('class')=='android.widget.EditText'])
-  time.sleep(6)
+  time.sleep(0.5)
+  check=subprocess.check_output(['adb','shell','dumpsys','window','windows']).decode(errors='replace')
+  print('Test UI validation notice', 'Toast' in check)
+  time.sleep(5)
   continue
  if 'your phone number' in names and i>=19:break
  if click(ns,'not now','skip','later'):continue
