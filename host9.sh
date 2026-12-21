@@ -65,11 +65,13 @@ assert len(fields)==2
 tap(fields[0])
 key('KEYCODE_MOVE_END')
 for _ in range(4):key('KEYCODE_DEL')
-enter('999')
-tap(fields[1])
-enter('662'+str(1000+secrets.randbelow(9000)))
+number='999662'+str(1000+secrets.randbelow(9000))
+for digit in number:key('KEYCODE_'+digit)
 ns=nodes()
 assert backend(ns)
+values=[re.sub(r'\D','',n.get('text','')) for n in ns if n.get('class')=='android.widget.EditText' and n.get('package')==app]
+print('Test UI length',list(map(len,values)), 'matches reserved number', ''.join(values)==number)
+assert ''.join(values)==number
 assert click(ns,'done')
 sent=False
 for i in range(14):
@@ -94,7 +96,8 @@ for i in range(14):
   continue
  if 'your phone number' in names and i>=10:break
  if click(ns,'not now','skip','later'):continue
- if any('invalid' in k or 'too many' in k for k in names):print('Test login rejected');break
+ if any('invalid' in k or 'too many' in k for k in names):
+  print('Test UI error',[re.sub('[0-9]','#',k)[:110] for k in names if 'invalid' in k or 'too many' in k]);break
 PY
 adb shell am start -W -a android.intent.action.VIEW -d 'tg://entinyPlugins/' -p "$app"
 sleep 5
