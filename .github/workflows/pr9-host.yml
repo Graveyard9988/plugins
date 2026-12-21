@@ -24,18 +24,17 @@ jobs:
           echo "e5998f3daf51b42ce92d6608678f7ad2e65627e34ed5feffbb9e3b67be143c53  host.apk" | sha256sum -c -
           sudo chgrp "$(id -gn)" /dev/kvm
           sudo chmod g+rw /dev/kvm
-      - name: Prepare single Test DC 3 registration check
+      - name: Check sandbox account availability
+        env:
+          TG_TEST_PHONE: ${{ secrets.TG_TEST_PHONE }}
         run: |
-          sudo apt-get install -y tesseract-ocr
-          python3 - <<'PY'
-          import os,secrets
-          number='999663'+str(1000+secrets.randbelow(9000))
-          print('::add-mask::'+number)
-          with open(os.environ['GITHUB_ENV'],'a') as f: print('TG_TEST_PHONE='+number,file=f)
-          PY
+          if [[ ! "$TG_TEST_PHONE" =~ ^[+]?99966[123][0-9]{4}$ ]]; then
+            echo "::error::Blocked before login. Configure TG_TEST_PHONE for an existing reserved test DC account."
+            exit 1
+          fi
       - uses: reactivecircus/android-emulator-runner@v2
         env:
-          TG_SANDBOX_SIGNUP: '1'
+          TG_TEST_PHONE: ${{ secrets.TG_TEST_PHONE }}
         with:
           api-level: 30
           arch: x86_64
