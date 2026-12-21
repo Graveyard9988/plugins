@@ -3,9 +3,6 @@ app=ua.entaytion.entinygram
 "$ANDROID_HOME/emulator/emulator" -accel-check
 adb shell getprop ro.product.cpu.abilist
 bt="$ANDROID_HOME/build-tools/35.0.0"
-base=https://raw.githubusercontent.com/DrKLO/Telegram/master/TMessagesProj
-curl -fsSL "$base/jni/tgnet/ConnectionsManager.cpp" | grep -E '149.154.17|149.154.167' | head -30 || true
-curl -fsSL "$base/src/main/java/org/telegram/ui/LoginActivity.java" | grep -i -C3 -E 'testBackend|switchBackend' |head -90 || true
 mkdir -p assets
 unzip -p host.apk assets/countries.txt >assets/countries.txt
 sed -i '1i999;ZZ;Telegram Test;XXX XXXX' assets/countries.txt
@@ -69,19 +66,23 @@ def click(ns,*labels):
  return False
 def key(k):subprocess.run(['adb','shell','input','keyevent',k],check=True)
 def enter(t):subprocess.run(['adb','shell','input','text',t],check=True)
-def backend(ns):return any(n.get('checked')=='true' and n.get('package')==app for n in ns)
+def backend(ns):return any(n.get('class')=='android.widget.CheckBox' and n.get('checked')=='true' and n.get('package')==app for n in ns)
 if not backend(ns):
  assert click(ns,'test backend')
  ns=nodes()
 print('Backend selection',[(n.get('class'),n.get('checked'),n.get('selected'),n.get('bounds')) for n in ns if label(n)=='Test Backend' or n.get('checkable')=='true'])
 assert backend(ns),'No confirmed Test Backend selection'
-import secrets
+import os
+number=os.environ.get('TG_TEST_PHONE','').strip().lstrip('+')
+if not number:
+ raise SystemExit('BLOCKED: TG_TEST_PHONE missing. Only a pre-registered test DC account may be used. No login requested.')
+if not re.fullmatch(r'99966[123][0-9]{4}',number):
+ raise SystemExit('Expected a reserved Telegram test number')
 fields=[n for n in ns if n.get('class')=='android.widget.EditText' and n.get('package')==app]
 assert len(fields)==2
 tap(fields[0])
 key('KEYCODE_MOVE_END')
 for _ in range(4):key('KEYCODE_DEL')
-number='999661'+str(1000+secrets.randbelow(9000))
 for digit in number[:3]:key('KEYCODE_'+digit)
 ns=nodes()
 fields=[n for n in ns if n.get('class')=='android.widget.EditText' and n.get('package')==app]
@@ -113,21 +114,17 @@ for i in range(20):
  if 'yes' in names and 'edit' in names:click(ns,'yes');continue
  if any(k in names for k in ('chats','open navigation menu','new message','search')):print('Test home visible');break
  if any('first name' in k for k in names):
-  print('Test registration page')
-  tap(next(n for n in ns if n.get('class')=='android.widget.EditText'))
-  enter('ProxyQA')
-  click(ns,'done','next','continue')
-  continue
+  raise SystemExit('BLOCKED: test account not registered')
  if 'enter code' in names:
   boxes=[n for n in ns if n.get('package')==app and n.get('class')=='android.widget.EditText']
   print('Test UI code field lengths',[len(n.get('text','')) for n in boxes], 'sent',sent)
-  if sent:break
+  if sent:raise SystemExit('BLOCKED: test login did not advance. No retry.')
   if len(boxes)!=5:continue
   sockets=subprocess.check_output(['ss','-Htnp']).decode()
   peers=[l.split()[4].rsplit(':',1)[0] for l in sockets.splitlines() if 'qemu' in l or 'emulator' in l]
-  test=[ip for ip in peers if ip in ('149.154.175.10','149.154.167.40','149.154.175.117')]
+  test=[ip for ip in peers if ip in ('149.154.175.40','149.154.167.40','149.154.175.117')]
   print('Test UI network',len(peers),'test DCs',test,'other Telegram',[ip for ip in peers if ip.startswith(('149.154.','91.108.')) and ip not in test])
-  if not test:break
+  if ('149.154.175.40','149.154.167.40','149.154.175.117')[int(number[5])-1] not in test:raise SystemExit('No confirmed Telegram test DC connection')
   sent=True
   digits=[n for n in ns if n.get('package')==app and (label(n).strip()=='2' or label(n).startswith('2 '))]
   print("Test UI keypad",[(n.get('class'),n.get('bounds'),n.get('clickable')) for n in ns if n.get('package')==app and (n.get('clickable')=='true' or n.get('class')=='android.widget.EditText')])
@@ -135,7 +132,7 @@ for i in range(20):
   keys=[n for n in ns if n.get('class')=='android.view.View' and n.get('clickable')=='true' and n.get('package')==app]
   assert len(keys)==10
   expected=number[5]
-  print('Test UI number confirmed',any(number in re.sub(r'\D','',k) for k in names))
+  assert any(number in re.sub(r'\D','',k) for k in names),'Test number mismatch'
   target=next((n for n in keys if label(n).strip().startswith(expected)),keys[int(expected)-1])
   time.sleep(2)
   for j in range(5):
@@ -155,7 +152,7 @@ for i in range(20):
  if 'your phone number' in names and i>=19:break
  if click(ns,'not now','skip','later'):continue
  if any('invalid' in k or 'too many' in k for k in names):
-  print('Test UI error',[re.sub('[0-9]','#',k)[:110] for k in names if 'invalid' in k or 'too many' in k]);break
+  raise SystemExit('Test login refused')
 PY
 adb logcat -d |grep -Eo 'PHONE_CODE_INVALID|PHONE_CODE_EXPIRED|PHONE_NUMBER_INVALID|FLOOD_WAIT|SESSION_PASSWORD_NEEDED|PHONE_NUMBER_UNOCCUPIED|AUTH_RESTART|API_ID_INVALID|PHONE_NUMBER_BANNED' |sort -u || true
 adb shell dumpsys connectivity | grep 'Active default network' |head -1 || true
