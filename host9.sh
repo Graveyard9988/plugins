@@ -118,20 +118,27 @@ for i in range(27):
  if 'enter code' in names:
   boxes=[n for n in ns if n.get('package')==app and n.get('class')=='android.widget.EditText']
   print('Test UI code field lengths',[len(n.get('text','')) for n in boxes], 'sent',sent)
-  if sent or len(boxes)!=5:continue
+  if sent:break
+  if len(boxes)!=5:continue
   sent=True
-  tap(boxes[0])
-  time.sleep(1)
-  for n in boxes:
-   tap(n)
-   key('KEYCODE_2')
-   time.sleep(0.25)
+  digits=[n for n in ns if n.get('package')==app and (label(n).strip()=='2' or label(n).startswith('2 '))]
+  print("Test UI keypad",[(n.get('class'),n.get('bounds'),n.get('clickable')) for n in ns if n.get('package')==app and (n.get('clickable')=='true' or n.get('class')=='android.widget.EditText')])
+  print('Test UI keypad matches',len(digits))
+  if not digits:tap(boxes[0])
+  for j in range(5):
+   if digits:tap(digits[0])
+   else:enter('2')
+   if j==0 or j==3:
+    partial=nodes()
+    print("Test UI partial",[(len(n.get('text','')),n.get('focused')) for n in partial if n.get('class')=='android.widget.EditText'])
+  time.sleep(6)
   continue
  if 'your phone number' in names and i>=19:break
  if click(ns,'not now','skip','later'):continue
  if any('invalid' in k or 'too many' in k for k in names):
   print('Test UI error',[re.sub('[0-9]','#',k)[:110] for k in names if 'invalid' in k or 'too many' in k]);break
 PY
+adb logcat -d |grep -Eo 'PHONE_CODE_INVALID|PHONE_CODE_EXPIRED|PHONE_NUMBER_INVALID|FLOOD_WAIT|SESSION_PASSWORD_NEEDED|PHONE_NUMBER_UNOCCUPIED|AUTH_RESTART|API_ID_INVALID|PHONE_NUMBER_BANNED' |sort -u || true
 adb shell dumpsys connectivity | grep 'Active default network' |head -1 || true
 adb shell pidof "$app" || true
 adb logcat -b crash -d | grep -E 'FATAL EXCEPTION|signal [0-9]|Exception:' | cut -c1-120 | head -4 || true
