@@ -1,0 +1,83 @@
+name: Call Recorder Android host
+on:
+  push:
+    branches: [ci/pr2-desktop]
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - name: Telegram Desktop sandbox registration
+        run: |
+          set -eu
+          export LIBGL_ALWAYS_SOFTWARE=1 QT_XCB_GL_INTEGRATION=none QT_QUICK_BACKEND=software
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq imagemagick xdotool tesseract-ocr scrot openbox libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-xinerama0 libxcb-xkb1 libxkbcommon-x11-0 libegl1 libgl1 libpulse0 xclip >/dev/null
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 2 https://telegram.org/dl/desktop/linux -o tg.tar.xz
+          tar xf tg.tar.xz
+          export DISPLAY=:92
+          Xvfb :92 -screen 0 1280x900x24 &
+          sleep 1
+          openbox >/dev/null 2>&1 &
+          sleep 1
+          Telegram/Telegram -noupdate -testmode >desktop.log 2>&1 &
+          sleep 12
+          head -5 desktop.log
+          xdotool search --onlyvisible --class Telegram getwindowgeometry
+          xdotool search --onlyvisible --class Telegram || { head -5 desktop.log; exit 1; }
+          python3 - <<'PY'
+          import subprocess as p,time,re,os,secrets
+          def x(*args):p.run(['xdotool',*map(str,args)],check=True)
+          def scan(delay=3,safe=True):
+           time.sleep(delay)
+           p.run(['scrot','-o','desk.png'],check=True)
+           p.run(['convert','desk.png','-resize','200%','large.png'],check=True)
+           global labels,words
+           labels=[]
+           for row in p.check_output(['tesseract','large.png','stdout','--psm','11','tsv'],stderr=p.DEVNULL).decode().splitlines()[1:]:
+            a=row.split('\t')
+            if len(a)<12 or not a[11].strip():continue
+            l,t,w,h=map(int,a[6:10])
+            labels.append((a[11].lower(),(l+w//2)//2,(t+h//2)//2))
+           words=' '.join(i[0] for i in labels)
+           print('DESK',re.sub(r'\d','#',words)[:350] if safe else [k for k in ['invalid','wrong','expired','code','first name','your name','sign up','too many','password','terms','search','contacts','try again'] if k in words],flush=True)
+          def hit(word):
+           a=next(i for i in labels if i[0].strip('.,:')==word)
+           x('mousemove',a[1],a[2],'click',1)
+          scan(2)
+          if 'start' not in words and 'phone' not in words:
+           x('key','Return');scan(6)
+          if 'start' in words:hit('start');scan()
+          def sandbox():
+           endpoints=[line.split()[4].split(':')[0] for line in p.check_output(['ss','-Htnp']).decode().splitlines() if 'Telegram' in line]
+           ok=any(ip in ('149.154.175.40','149.154.167.40','149.154.175.117') for ip in endpoints)
+           print('Desktop Test DC',ok,flush=True)
+           return ok
+          if not sandbox():
+           hit('settings');scan()
+           x('type','testmode');scan()
+           x('key','Return');scan(12)
+           if 'start' in words:hit('start');scan()
+          if 'using phone' in words:hit('number');scan()
+          assert sandbox() and 'phone number' in words and 'scan from' not in words
+          number='999662'+str(1000+secrets.randbelow(9000))
+          x('key','ctrl+a','BackSpace','BackSpace','BackSpace','BackSpace','BackSpace')
+          p.run(['xclip','-selection','clipboard'],input=('+'+number).encode())
+          x('key','ctrl+v');scan()
+          assert number in re.sub(r'\D','',words)
+          x('key','Return');scan(8)
+          if 'correct' in words and 'yes' in words:hit('yes');scan(8)
+          assert 'code' in words and number in re.sub(r'\D','',words) and sandbox()
+          x('type','--delay','200',number[5]*5);scan(3,False)
+          if 'your name' in words or 'first name' in words:
+           x('type','RecorderQA');x('key','Return');scan(6,False)
+           if 'search' in words:
+            print('::add-mask::'+number)
+            with open(os.environ['GITHUB_ENV'],'a') as out: print('TG_TEST_PHONE='+number,file=out)
+            print('DESK account created')
+           else:raise SystemExit('No registration confirmation')
+          else:raise SystemExit('No signup form')
+          PY
