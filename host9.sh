@@ -5,7 +5,8 @@ adb shell getprop ro.product.cpu.abilist
 bt="$ANDROID_HOME/build-tools/35.0.0"
 mkdir -p assets
 unzip -p host.apk assets/countries.txt >assets/countries.txt
-printf '\n999;ZZ;Telegram Test;XXX XXXX\n' >>assets/countries.txt
+sed -i '1i999;ZZ;Telegram Test;XXX XXXX' assets/countries.txt
+curl -fsSL https://raw.githubusercontent.com/DrKLO/Telegram/master/TMessagesProj/src/main/java/org/telegram/ui/LoginActivity.java -o /tmp/la && sed -n '2548,2614p;2260,2299p' /tmp/la || true
 zip -q -d host.apk 'META-INF/*.SF' 'META-INF/*.RSA' 'META-INF/*.DSA' 'META-INF/*.EC' 'META-INF/MANIFEST.MF' || true
 zip -q host.apk assets/countries.txt
 "$bt/zipalign" -P 16 -f 4 host.apk qa.apk
@@ -14,6 +15,8 @@ keytool -genkeypair -alias qa -keyalg RSA -keystore qa.jks -storepass testonly -
 "$bt/apksigner" verify qa.apk
 unzip -p qa.apk assets/countries.txt | grep '^999;'
 adb install --no-streaming qa.apk
+adb shell svc wifi disable
+adb shell svc data disable
 adb shell input keyevent 82
 adb shell am start -W -n "$app"/org.telegram.ui.LaunchActivity
 sleep 15
@@ -98,8 +101,14 @@ for i in range(14):
  deny=next((n for n in ns if n.get('resource-id','').endswith((':id/permission_deny_button',':id/permission_deny_and_dont_ask_again_button'))),None)
  if deny is not None:tap(deny);continue
  print('Test UI hints',[word for word in ('calls','allow','permissions','sms','phone','telegram','code','privacy','terms','password','country','number','network','invalid','limit','too many','waiting','connection','error','connecting','name','sign up','contacts','logged','proxy','welcome') if any(word in k for k in names)])
+ if i==4:
+  subprocess.run(['adb','shell','svc','wifi','enable'])
+  subprocess.run(['adb','shell','svc','data','enable'])
  if 'continue' in names and not any('terms' in k or 'privacy policy' in k for k in names):click(ns,'continue');continue
  if 'yes' in names and 'edit' in names:click(ns,'yes');continue
+ if i>=3 and 'your phone number' not in names and 'continue' not in names and not sent:
+  subprocess.run(['adb','shell','svc','wifi','enable'])
+  subprocess.run(['adb','shell','svc','data','enable'])
  if any(k in names for k in ('chats','open navigation menu','new message','search')):print('Test home visible');break
  if any('first name' in k for k in names):
   print('Test registration page')
