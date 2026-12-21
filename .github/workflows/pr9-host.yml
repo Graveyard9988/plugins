@@ -24,7 +24,17 @@ jobs:
           echo "e5998f3daf51b42ce92d6608678f7ad2e65627e34ed5feffbb9e3b67be143c53  host.apk" | sha256sum -c -
           sudo chgrp "$(id -gn)" /dev/kvm
           sudo chmod g+rw /dev/kvm
+      - name: Check sandbox account availability
+        env:
+          TG_TEST_PHONE: ${{ secrets.TG_TEST_PHONE }}
+        run: |
+          if [[ ! "$TG_TEST_PHONE" =~ ^[+]?99966[123][0-9]{4}$ ]]; then
+            echo "::error::Blocked before login. Configure TG_TEST_PHONE for an existing reserved test DC account."
+            exit 1
+          fi
       - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          TG_TEST_PHONE: ${{ secrets.TG_TEST_PHONE }}
         with:
           api-level: 30
           arch: x86_64
