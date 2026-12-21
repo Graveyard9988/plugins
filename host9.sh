@@ -97,7 +97,7 @@ subprocess.run(['adb','shell','svc','wifi','enable'])
 subprocess.run(['adb','shell','svc','data','enable'])
 time.sleep(8)
 sent=False
-for i in range(21):
+for i in range(27):
  try:ns=nodes()
  except (e.ParseError,subprocess.CalledProcessError):continue
  names=[label(n).lower() for n in ns if n.get('package')==app]
@@ -111,12 +111,21 @@ for i in range(21):
  if any(k in names for k in ('chats','open navigation menu','new message','search')):print('Test home visible');break
  if any('first name' in k for k in names):
   print('Test registration page')
+  tap(next(n for n in ns if n.get('class')=='android.widget.EditText'))
   enter('ProxyQA')
   click(ns,'done','next','continue')
   continue
- if not sent and any('code' in k for k in names) and 'your phone number' not in names:
+ if 'enter code' in names:
+  boxes=[n for n in ns if n.get('package')==app and n.get('class')=='android.widget.EditText']
+  print('Test UI code field lengths',[len(n.get('text','')) for n in boxes], 'sent',sent)
+  if sent or len(boxes)!=5:continue
   sent=True
-  for _ in range(5):key('KEYCODE_2')
+  tap(boxes[0])
+  time.sleep(1)
+  for n in boxes:
+   tap(n)
+   key('KEYCODE_2')
+   time.sleep(0.25)
   continue
  if 'your phone number' in names and i>=19:break
  if click(ns,'not now','skip','later'):continue
@@ -132,4 +141,5 @@ adb shell uiautomator dump /sdcard/ui.xml
 adb exec-out cat /sdcard/ui.xml | python3 -c 'import sys,xml.etree.ElementTree as e
 a=[n.get("text","").lower() for n in e.fromstring(sys.stdin.read()).iter("node")]
 print("Plugin settings:",[s for s in ["plugins","developer mode","inugram","repositories","your phone number","start messaging","enable plugins"] if s in a])
+print("Test UI plugin controls",[s for s in a if s in ("install","download","inugram","plugins","settings","download engine","plugin engines","developer mode","contacts","continue","not now","agree","terms of service","enter code")])
 assert "plugins" in a or "inugram" in a'
