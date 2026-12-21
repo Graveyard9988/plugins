@@ -72,11 +72,15 @@ ns=nodes()
 assert backend(ns)
 assert click(ns,'done')
 sent=False
-for i in range(9):
+for i in range(14):
  ns=nodes()
  names=[label(n).lower() for n in ns if n.get('package')==app]
  known=['yes','edit','continue','next','done','enter code','verification code','phone verification','your phone number','first name','first name (required)','last name','start messaging','ok','allow','chats','open navigation menu','new message','search','settings','plugins','your name','profile info','not now','skip','agree','sign up']
  print('Test UI',i,[k for k in known if k in names],len(ns))
+ deny=next((n for n in ns if n.get('resource-id','').endswith((':id/permission_deny_button',':id/permission_deny_and_dont_ask_again_button'))),None)
+ if deny is not None:tap(deny);continue
+ print('Test UI hints',[word for word in ('calls','allow','permissions','sms','phone','telegram','code','privacy','terms','password','country','number','network','invalid','limit','too many','waiting','connection','error','connecting','name','sign up','contacts','logged','proxy','welcome') if any(word in k for k in names)])
+ if 'continue' in names and not any('terms' in k or 'privacy policy' in k for k in names):click(ns,'continue');continue
  if 'yes' in names and 'edit' in names:click(ns,'yes');continue
  if any(k in names for k in ('chats','open navigation menu','new message','search')):print('Test home visible');break
  if any('first name' in k for k in names):
@@ -88,8 +92,8 @@ for i in range(9):
   sent=True
   for _ in range(5):key('KEYCODE_2')
   continue
- if 'your phone number' in names and i>=3:break
- if click(ns,'not now','skip'):continue
+ if 'your phone number' in names and i>=10:break
+ if click(ns,'not now','skip','later'):continue
  if any('invalid' in k or 'too many' in k for k in names):print('Test login rejected');break
 PY
 adb shell am start -W -a android.intent.action.VIEW -d 'tg://entinyPlugins/' -p "$app"
