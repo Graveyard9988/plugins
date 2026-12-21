@@ -20,6 +20,34 @@ for n in e.parse('window.xml').iter('node'):
 PY
 }
 dump
+python3 - <<'PY'
+import xml.etree.ElementTree as e, re, subprocess, time
+app='ua.entaytion.entinygram'
+def tap(n):
+ x,y,a,b=map(int,re.findall(r'\d+',n.get('bounds')))
+ subprocess.run(['adb','shell','input','tap',str((x+a)//2),str((y+b)//2)],check=True)
+def nodes():
+ time.sleep(3)
+ subprocess.run(['adb','shell','uiautomator','dump','/sdcard/window.xml'],check=True)
+ return list(e.fromstring(subprocess.check_output(['adb','exec-out','cat','/sdcard/window.xml'])).iter('node'))
+def label(n):return n.get('text') or n.get('content-desc') or ''
+first=list(e.parse('window.xml').iter('node'))
+tap(next(n for n in first if n.get('package')==app and label(n)=='Start Messaging'))
+for _ in range(5):
+ ns=nodes()
+ print('Screen:',[label(n)[:65] for n in ns if label(n) and n.get('class')!='android.widget.EditText'][:30])
+ deny=next((n for n in ns if n.get('resource-id','').endswith(':id/permission_deny_button')),None)
+ if deny is not None:tap(deny);continue
+ skip=next((n for n in ns if n.get('package')==app and label(n).lower() in ('not now','skip','later')),None)
+ if skip is not None:tap(skip);continue
+ if any(n.get('package')==app and n.get('class')=='android.widget.EditText' for n in ns) and not any(label(n)=='Start Messaging' for n in ns):
+  print('PASS Start Messaging opened login form')
+  break
+else:raise SystemExit('Login form not reached')
+PY
+adb shell input keyevent 4
+sleep 2
+dump
 cat >sink.py <<'PY'
 import socket,threading,time
 def handle(c):
