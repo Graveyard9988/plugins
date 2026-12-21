@@ -33,10 +33,12 @@ def nodes():
 def label(n):return n.get('text') or n.get('content-desc') or ''
 first=list(e.parse('window.xml').iter('node'))
 tap(next(n for n in first if n.get('package')==app and label(n)=='Start Messaging'))
-for _ in range(5):
+for _ in range(8):
  ns=nodes()
  print('Screen:',[label(n)[:65] for n in ns if label(n) and n.get('class')!='android.widget.EditText'][:30])
- deny=next((n for n in ns if n.get('resource-id','').endswith(':id/permission_deny_button')),None)
+ if any(label(n).startswith('Please allow Telegram to receive calls') for n in ns):
+  tap(next(n for n in ns if label(n)=='Continue'));continue
+ deny=next((n for n in ns if n.get('resource-id','').endswith((':id/permission_deny_button',':id/permission_deny_and_dont_ask_again_button'))),None)
  if deny is not None:tap(deny);continue
  skip=next((n for n in ns if n.get('package')==app and label(n).lower() in ('not now','skip','later')),None)
  if skip is not None:tap(skip);continue
@@ -45,9 +47,11 @@ for _ in range(5):
   break
 else:raise SystemExit('Login form not reached')
 PY
-adb shell input keyevent 4
-sleep 2
+adb shell am broadcast -a desu.inugram.plugins.DEV -p "$app" --es cmd ping
+adb shell am start -W -a android.intent.action.VIEW -d 'tg://entinyPlugins/' -p "$app"
+sleep 3
 dump
+unzip -p host.apk 'classes*.dex' | strings | grep -Ei 'testbackend|testserver|testaccount|test backend|test server|test dc|testdc' | sort -u | head -25 || true
 cat >sink.py <<'PY'
 import socket,threading,time
 def handle(c):
