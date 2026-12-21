@@ -1,0 +1,42 @@
+name: Call Recorder Android host
+on:
+  push:
+    branches: [ci/pr2-live]
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.13
+      - name: Build and verify
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y ffmpeg pulseaudio pulseaudio-utils
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=qa
+          pactl set-default-source qa.monitor
+          pactl info
+          socket=$(pactl info | sed -n "s/^Server String: //p")
+          echo "PULSE_SERVER=unix:$socket" >> "$GITHUB_ENV"
+          echo "PULSE_SOURCE=qa.monitor" >> "$GITHUB_ENV"
+          bun install --frozen-lockfile
+          bun test plugins/features/call-recorder/tests
+          bun scripts/pack-release.ts call-recorder
+          curl -fLsS --retry 3 https://github.com/entinyGram/android/releases/download/v13.4.6-release.2/entinygram-arm64-13.4.6-2026121400.apk -o host.apk
+          echo "e5998f3daf51b42ce92d6608678f7ad2e65627e34ed5feffbb9e3b67be143c53  host.apk" | sha256sum -c -
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          arch: x86_64
+          target: google_apis
+          disable-linux-hw-accel: false
+          emulator-options: -accel on -no-window -no-snapshot -gpu swiftshader_indirect -camera-back emulated -camera-front emulated -no-boot-anim
+          script: bash probe.sh || echo probe-failed; bash login.sh
