@@ -3,6 +3,9 @@ app=ua.entaytion.entinygram
 "$ANDROID_HOME/emulator/emulator" -accel-check
 adb shell getprop ro.product.cpu.abilist
 bt="$ANDROID_HOME/build-tools/35.0.0"
+base=https://raw.githubusercontent.com/DrKLO/Telegram/master/TMessagesProj
+curl -fsSL "$base/jni/tgnet/ConnectionsManager.cpp" | grep -E '149.154.17|149.154.167' | head -30 || true
+curl -fsSL "$base/src/main/java/org/telegram/ui/LoginActivity.java" | grep -i -C3 -E 'testBackend|switchBackend' |head -90 || true
 mkdir -p assets
 unzip -p host.apk assets/countries.txt >assets/countries.txt
 sed -i '1i999;ZZ;Telegram Test;XXX XXXX' assets/countries.txt
@@ -120,6 +123,11 @@ for i in range(20):
   print('Test UI code field lengths',[len(n.get('text','')) for n in boxes], 'sent',sent)
   if sent:break
   if len(boxes)!=5:continue
+  sockets=subprocess.check_output(['ss','-Htnp']).decode()
+  peers=[l.split()[4].rsplit(':',1)[0] for l in sockets.splitlines() if 'qemu' in l or 'emulator' in l]
+  test=[ip for ip in peers if ip in ('149.154.175.10','149.154.167.40','149.154.175.117')]
+  print('Test UI network',len(peers),'test DCs',test,'other Telegram',[ip for ip in peers if ip.startswith(('149.154.','91.108.')) and ip not in test])
+  if not test:break
   sent=True
   digits=[n for n in ns if n.get('package')==app and (label(n).strip()=='2' or label(n).startswith('2 '))]
   print("Test UI keypad",[(n.get('class'),n.get('bounds'),n.get('clickable')) for n in ns if n.get('package')==app and (n.get('clickable')=='true' or n.get('class')=='android.widget.EditText')])
