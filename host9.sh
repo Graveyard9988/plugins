@@ -6,7 +6,6 @@ bt="$ANDROID_HOME/build-tools/35.0.0"
 mkdir -p assets
 unzip -p host.apk assets/countries.txt >assets/countries.txt
 sed -i '1i999;ZZ;Telegram Test;XXX XXXX' assets/countries.txt
-curl -fsSL https://raw.githubusercontent.com/DrKLO/Telegram/master/TMessagesProj/src/main/java/org/telegram/ui/LoginActivity.java -o /tmp/la && sed -n '2548,2614p;2260,2299p' /tmp/la || true
 zip -q -d host.apk 'META-INF/*.SF' 'META-INF/*.RSA' 'META-INF/*.DSA' 'META-INF/*.EC' 'META-INF/MANIFEST.MF' || true
 zip -q host.apk assets/countries.txt
 "$bt/zipalign" -P 16 -f 4 host.apk qa.apk
@@ -91,24 +90,24 @@ values=[re.sub(r'\D','',n.get('text','')) for n in ns if n.get('class')=='androi
 print('Test UI length',list(map(len,values)), 'matches reserved number', ''.join(values)==number)
 print('Test UI country matched',any('Telegram Test' in label(n) for n in ns))
 assert values==[number[:3],number[3:]]
+assert not any('invalid country code' in label(n).lower() for n in ns)
+print('PASS reserved country accepted on test backend')
 assert click(ns,'done')
+subprocess.run(['adb','shell','svc','wifi','enable'])
+subprocess.run(['adb','shell','svc','data','enable'])
+time.sleep(8)
 sent=False
-for i in range(14):
- ns=nodes()
+for i in range(21):
+ try:ns=nodes()
+ except (e.ParseError,subprocess.CalledProcessError):continue
  names=[label(n).lower() for n in ns if n.get('package')==app]
  known=['yes','edit','continue','next','done','enter code','verification code','phone verification','your phone number','first name','first name (required)','last name','start messaging','ok','allow','chats','open navigation menu','new message','search','settings','plugins','your name','profile info','not now','skip','agree','sign up']
- print('Test UI',i,[k for k in known if k in names],len(ns))
+ print('Test UI',sum(n.get('class')=='android.widget.EditText' for n in ns),i,[k for k in known if k in names],len(ns))
  deny=next((n for n in ns if n.get('resource-id','').endswith((':id/permission_deny_button',':id/permission_deny_and_dont_ask_again_button'))),None)
  if deny is not None:tap(deny);continue
  print('Test UI hints',[word for word in ('calls','allow','permissions','sms','phone','telegram','code','privacy','terms','password','country','number','network','invalid','limit','too many','waiting','connection','error','connecting','name','sign up','contacts','logged','proxy','welcome') if any(word in k for k in names)])
- if i==4:
-  subprocess.run(['adb','shell','svc','wifi','enable'])
-  subprocess.run(['adb','shell','svc','data','enable'])
  if 'continue' in names and not any('terms' in k or 'privacy policy' in k for k in names):click(ns,'continue');continue
  if 'yes' in names and 'edit' in names:click(ns,'yes');continue
- if i>=3 and 'your phone number' not in names and 'continue' not in names and not sent:
-  subprocess.run(['adb','shell','svc','wifi','enable'])
-  subprocess.run(['adb','shell','svc','data','enable'])
  if any(k in names for k in ('chats','open navigation menu','new message','search')):print('Test home visible');break
  if any('first name' in k for k in names):
   print('Test registration page')
@@ -119,11 +118,14 @@ for i in range(14):
   sent=True
   for _ in range(5):key('KEYCODE_2')
   continue
- if 'your phone number' in names and i>=10:break
+ if 'your phone number' in names and i>=19:break
  if click(ns,'not now','skip','later'):continue
  if any('invalid' in k or 'too many' in k for k in names):
   print('Test UI error',[re.sub('[0-9]','#',k)[:110] for k in names if 'invalid' in k or 'too many' in k]);break
 PY
+adb shell dumpsys connectivity | grep 'Active default network' |head -1 || true
+adb shell pidof "$app" || true
+adb logcat -b crash -d | grep -E 'FATAL EXCEPTION|signal [0-9]|Exception:' | cut -c1-120 | head -4 || true
 adb shell am start -W -a android.intent.action.VIEW -d 'tg://entinyPlugins/' -p "$app"
 sleep 5
 adb shell uiautomator dump /sdcard/ui.xml
